@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "773699926212",
+    "project_id": "test-firebase-with-flutt-30ba6",
+    "storage_bucket": "test-firebase-with-flutt-30ba6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:773699926212:android:0a90bf2039fba75d4e7191",
+        "android_client_info": {
+          "package_name": "com.erojjla.pv_monitor"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCWTsg8qYGz-5BEg7a2lnSXlzZ3eqdK46o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
