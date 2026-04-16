@@ -6,6 +6,9 @@ class CircularPowerIndicator extends StatelessWidget {
   final String title;
   final String mainValue;
   final String unit;
+  final Color? color;
+  final Color? textColor;
+  final double diameter;
 
   const CircularPowerIndicator({
     super.key,
@@ -13,23 +16,26 @@ class CircularPowerIndicator extends StatelessWidget {
     required this.title,
     required this.mainValue,
     required this.unit,
+    this.color,
+    this.textColor,
+    this.diameter = 200,
   });
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 200,
-      height: 200,
+      width: diameter,
+      height: diameter,
       child: Stack(
         alignment: Alignment.center,
         children: [
           SizedBox(
-            width: 180,
-            height: 180,
+            width: diameter * 0.9,
+            height: diameter * 0.9,
             child: CustomPaint(
               painter: _CircularProgressPainter(
                 progress: value,
-                activeColor: Theme.of(context).primaryColor,
+                activeColor: color ?? Theme.of(context).primaryColor,
                 backgroundColor: Colors.grey.withOpacity(0.1),
               ),
             ),
@@ -39,11 +45,11 @@ class CircularPowerIndicator extends StatelessWidget {
             children: [
               Text(
                 title.toUpperCase(),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 1.2,
-                  color: Colors.grey,
+                  color: textColor != null ? textColor!.withOpacity(0.6) : Colors.grey,
                 ),
               ),
               const SizedBox(height: 4),
@@ -54,19 +60,19 @@ class CircularPowerIndicator extends StatelessWidget {
                 children: [
                   Text(
                     mainValue,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 36,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF2C3E50),
+                      color: textColor ?? const Color(0xFF2C3E50),
                     ),
                   ),
                   const SizedBox(width: 4),
                   Text(
                     unit,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF2C3E50),
+                      color: textColor ?? const Color(0xFF2C3E50),
                     ),
                   ),
                 ],

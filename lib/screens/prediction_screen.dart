@@ -1,210 +1,162 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
-import '../providers/data_provider.dart';
+import '../providers/weather_provider.dart';
 import '../theme/app_theme.dart';
 
-class PredictionScreen extends StatelessWidget {
+class PredictionScreen extends StatefulWidget {
   const PredictionScreen({super.key});
 
-  Widget _buildTopBanner() {
+  @override
+  State<PredictionScreen> createState() => _PredictionScreenState();
+}
+
+class _PredictionScreenState extends State<PredictionScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Provider.of<WeatherProvider>(context, listen: false).fetchWeather();
+    });
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+  Widget _glassCard({required Widget child, EdgeInsetsGeometry? padding, BorderRadius? radius}) {
     return Container(
-      padding: const EdgeInsets.all(24),
+      width: double.infinity,
+      padding: padding ?? const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppTheme.accentYellowLight,
-        borderRadius: BorderRadius.circular(24),
+        color: AppTheme.glassWhite,
+        borderRadius: radius ?? BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.glassBorder),
       ),
+      child: child,
+    );
+  }
+
+  String _cloudLabel(int pct) {
+    if (pct < 25) return '☀️ Ensoleillé';
+    if (pct < 60) return '⛅ Partiellement nuageux';
+    return '☁️ Couvert';
+  }
+
+  Color _cloudColor(int pct) {
+    if (pct < 25) return AppTheme.primaryYellow;
+    if (pct < 60) return Colors.orange;
+    return Colors.blueAccent;
+  }
+
+  String _predictionEmoji(String level) {
+    if (level == 'Élevée') return '☀️';
+    if (level == 'Moyenne') return '⛅';
+    return '☁️';
+  }
+
+  Color _predictionColor(String level) {
+    if (level == 'Élevée') return AppTheme.primaryYellow;
+    if (level == 'Moyenne') return Colors.orange;
+    return Colors.blueAccent;
+  }
+
+  Widget _buildWeatherDataRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: AppTheme.primaryYellowDim, borderRadius: BorderRadius.circular(10)),
+            child: Icon(icon, color: AppTheme.primaryYellow, size: 16),
+          ),
+          const SizedBox(width: 14),
+          Text(label, style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary)),
+          const Spacer(),
+          Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildIrradianceChart(List<double> hourlyIrradiance) {
+    if (hourlyIrradiance.isEmpty) return const SizedBox.shrink();
+    final maxVal = hourlyIrradiance.reduce((a, b) => a > b ? a : b);
+    final spots = List.generate(
+      hourlyIrradiance.length,
+      (i) => FlSpot(i.toDouble(), hourlyIrradiance[i]),
+    );
+
+    return _glassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              const Text('Irradiance sur 24h', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary)),
               Container(
-                padding: const EdgeInsets.all(12),
-                decoration: const BoxDecoration(color: AppTheme.primaryYellow, shape: BoxShape.circle),
-                child: const Icon(Icons.psychology, color: Colors.white, size: 32),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(color: AppTheme.primaryYellowDim, borderRadius: BorderRadius.circular(8)),
+                child: const Text('W/m²', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.primaryYellow)),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text('IA OPTIMISÉE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.primaryYellow)),
-              )
             ],
           ),
-          const SizedBox(height: 32),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            // IntrinsicHeight pour aligner les deux colonnes en hauteur
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Expanded : occupe l'espace restant, empêche l'overflow
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Estimation de production',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textDark),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Pour les 6 prochaines heures',
-                        style: TextStyle(fontSize: 12, color: AppTheme.textDark.withOpacity(0.6)),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Haute Confiance (94%)',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryYellow),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                // Flexible : se rétrécit si nécessaire, ne déborde jamais
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          '18.4 kWh',
-                          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppTheme.textDark),
-                        ),
-                      ),
-                      Text(
-                        'Total estimé',
-                        style: TextStyle(fontSize: 10, color: AppTheme.textDark.withOpacity(0.6)),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+          const SizedBox(height: 24),
+          SizedBox(
+            height: 160,
+            child: LineChart(LineChartData(
+              minX: 0,
+              maxX: (hourlyIrradiance.length - 1).toDouble(),
+              minY: 0,
+              maxY: maxVal * 1.2,
+              lineBarsData: [
+                LineChartBarData(
+                  spots: spots,
+                  isCurved: true,
+                  curveSmoothness: 0.4,
+                  color: AppTheme.primaryYellow,
+                  barWidth: 2.5,
+                  isStrokeCapRound: true,
+                  dotData: const FlDotData(show: false),
+                  belowBarData: BarAreaData(
+                    show: true,
+                    gradient: LinearGradient(
+                      colors: [AppTheme.primaryYellow.withOpacity(0.3), AppTheme.primaryYellow.withOpacity(0.0)],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                    ),
                   ),
                 ),
               ],
-            ),
-          )
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLiveChart(List<FlSpot> spots, double currentVal, String unit) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.grey.withOpacity(0.1)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text("Ppv vs Temps (Aujourd'hui)", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              const Text('Peak: ', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppTheme.primaryYellow)),
-              const Text('4.2 kW', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppTheme.primaryYellow)),
-              const SizedBox(width: 12),
-              const Padding(
-                padding: EdgeInsets.only(bottom: 4.0),
-                child: Text('~+12% vs hier', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.accentGreen)),
-              )
-            ],
-          ),
-          const SizedBox(height: 4),
-          const Text('Pic attendu vers 13:45', style: TextStyle(fontSize: 12, color: Colors.grey)),
-          const SizedBox(height: 32),
-          
-          SizedBox(
-            height: 160,
-            child: LineChart(
-              LineChartData(
-                lineBarsData: [
-                  LineChartBarData(
-                    spots: spots,
-                    isCurved: true,
-                    color: AppTheme.primaryYellow,
-                    barWidth: 3,
-                    isStrokeCapRound: true,
-                    dotData: FlDotData(show: true, checkToShowDot: (spot, barData) => spot.x == spots[spots.length ~/ 2].x), // Mock a 'peak' dot
-                    belowBarData: BarAreaData(show: false),
+              titlesData: FlTitlesData(
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    interval: 6,
+                    getTitlesWidget: (value, _) {
+                      final h = value.toInt();
+                      if (h >= 0 && h <= 23) {
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text('${h}h', style: const TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
                   ),
-                ],
-                titlesData: const FlTitlesData(show: false),
-                gridData: const FlGridData(show: false),
-                borderData: FlBorderData(show: false),
-                extraLinesData: ExtraLinesData(
-                  verticalLines: [
-                    VerticalLine(
-                      x: spots.isNotEmpty ? spots[spots.length ~/ 2].x : 0, // Mock peak line
-                      color: AppTheme.primaryYellow.withOpacity(0.5),
-                      strokeWidth: 1,
-                      dashArray: [5, 5],
-                    )
-                  ]
-                )
+                ),
+                leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
               ),
-            ),
+              gridData: FlGridData(
+                show: true,
+                drawVerticalLine: false,
+                horizontalInterval: maxVal > 0 ? maxVal / 4 : 100,
+                getDrawingHorizontalLine: (_) => FlLine(color: Colors.white.withOpacity(0.05), strokeWidth: 1),
+              ),
+              borderData: FlBorderData(show: false),
+            )),
           ),
-          const SizedBox(height: 16),
-          // Time layout x-axis mock
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: const [
-              Text('12h', style: TextStyle(fontSize: 10, color: Colors.grey)),
-              Text('13h', style: TextStyle(fontSize: 10, color: Colors.grey)),
-              Text('14h', style: TextStyle(fontSize: 10, color: Colors.grey)),
-              Text('15h', style: TextStyle(fontSize: 10, color: Colors.grey)),
-              Text('16h', style: TextStyle(fontSize: 10, color: Colors.grey)),
-              Text('17h', style: TextStyle(fontSize: 10, color: Colors.grey)),
-            ],
-          )
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTomorrowCard(IconData icon, String title, String value, String sub, {Color? bg}) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: bg ?? Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: bg == null ? Border.all(color: Colors.grey.withOpacity(0.1)) : null,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 14, color: AppTheme.primaryYellow),
-              const SizedBox(width: 8),
-              Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
-          const SizedBox(height: 4),
-          Text(sub, style: TextStyle(fontSize: 10, color: bg == null ? AppTheme.accentGreen : AppTheme.textDark.withOpacity(0.6))),
         ],
       ),
     );
@@ -213,118 +165,159 @@ class PredictionScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppTheme.bgDeep,
       appBar: AppBar(
-        title: const Text('Prédictions IA'),
-        leading: const Icon(Icons.arrow_back), // aesthetic leading back button
+        backgroundColor: AppTheme.bgDeep,
+        title: const Text('Prédiction Solaire'),
+        actions: [
+          Consumer<WeatherProvider>(
+            builder: (_, wp, __) => IconButton(
+              icon: const Icon(Icons.refresh_rounded, color: AppTheme.primaryYellow),
+              onPressed: wp.isLoading ? null : wp.fetchWeather,
+              tooltip: 'Actualiser',
+            ),
+          ),
+        ],
       ),
-      body: Consumer<DataProvider>(
-        builder: (context, dataProvider, child) {
-          final predictions = dataProvider.predictions;
-          
-          if (predictions.isEmpty) {
-            return const Center(child: Text('En attente des données IA...'));
-          }
-
-          // Generate spots for the chart
-          List<FlSpot> spots = [];
-          
-          for (int i = 0; i < predictions.length; i++) {
-            // Using power prediction for the main chart
-            spots.add(FlSpot(i.toDouble(), predictions[i].predictedPPv));
-          }
-
-          return ListView(
-            padding: const EdgeInsets.all(24.0),
-            children: [
-              _buildTopBanner(),
-              const SizedBox(height: 32),
-              
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      body: Consumer<WeatherProvider>(
+        builder: (context, wp, _) {
+          // ── Loading ─────────────────────────────────────────────────────
+          if (wp.isLoading) {
+            return const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Prévision de Puissance (Ppv)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppTheme.accentYellowLight,
-                      borderRadius: BorderRadius.circular(12),
+                  CircularProgressIndicator(color: AppTheme.primaryYellow),
+                  SizedBox(height: 16),
+                  Text('Récupération des données météo…', style: TextStyle(color: AppTheme.textSecondary)),
+                ],
+              ),
+            );
+          }
+
+          // ── Error ────────────────────────────────────────────────────────
+          if (wp.error != null && wp.weatherData == null) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.cloud_off_rounded, color: AppTheme.textMuted, size: 60),
+                  const SizedBox(height: 16),
+                  Text('Erreur: ${wp.error}', style: const TextStyle(color: AppTheme.textSecondary), textAlign: TextAlign.center),
+                  const SizedBox(height: 24),
+                  ElevatedButton.icon(
+                    onPressed: wp.fetchWeather,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Réessayer'),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          final wd     = wp.weatherData;
+          final level  = wp.getPredictionLevel();
+          final powerW = wp.getEstimatedPowerNetW();
+
+          return RefreshIndicator(
+            color: AppTheme.primaryYellow,
+            backgroundColor: AppTheme.bgCard,
+            onRefresh: wp.fetchWeather,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
+              children: [
+                // ── Production Banner ─────────────────────────────────────
+                Container(
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [_predictionColor(level).withOpacity(0.25), AppTheme.bgCard],
+                      begin: Alignment.topLeft, end: Alignment.bottomRight,
                     ),
-                    child: const Text('LIVE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.primaryYellow)),
-                  )
-                ],
-              ),
-              const SizedBox(height: 16),
-              
-              _buildLiveChart(spots, predictions.last.predictedPPv, 'W'),
-              
-              const SizedBox(height: 32),
-              const Text('PRÉVISIONS POUR DEMAIN', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1.2)),
-              const SizedBox(height: 16),
-              
-              Row(
-                children: [
-                  Expanded(child: _buildTomorrowCard(Icons.flash_on, 'Tension (V)', '234.5 V', 'Stable')),
-                  const SizedBox(width: 12),
-                  Expanded(child: _buildTomorrowCard(Icons.electrical_services, 'Courant (A)', '12.8 A', 'Moyenne estimée')),
-                ],
-              ),
-              
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: AppTheme.accentYellowLight,
-                  borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: _predictionColor(level).withOpacity(0.35)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(_predictionEmoji(level), style: const TextStyle(fontSize: 40)),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: _predictionColor(level).withOpacity(0.15),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: _predictionColor(level).withOpacity(0.4)),
+                            ),
+                            child: Text('PRODUCTION $level'.toUpperCase(),
+                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: _predictionColor(level))),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      const Text('Puissance estimée', style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+                      const SizedBox(height: 4),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text(powerW.toStringAsFixed(0), style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: _predictionColor(level))),
+                          const SizedBox(width: 8),
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 6),
+                            child: Text('W', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.textSecondary)),
+                          ),
+                        ],
+                      ),
+                      Text('Lat: ${wp.latitude.toStringAsFixed(2)} · Lng: ${wp.longitude.toStringAsFixed(2)}',
+                        style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                    ],
+                  ),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
+
+                const SizedBox(height: 16),
+
+                if (wd != null) ...[
+                  // ── Irradiance Chart ──────────────────────────────────
+                  if (wp.hourlyIrradiance.isNotEmpty) _buildIrradianceChart(wp.hourlyIrradiance),
+
+                  const SizedBox(height: 16),
+
+                  // ── Tomorrow Forecast ─────────────────────────────────
+                  _glassCard(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: const [
-                            Icon(Icons.bolt, size: 14, color: AppTheme.primaryYellow),
-                            SizedBox(width: 8),
-                            Text('Énergie Totale', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
-                          ],
-                        ),
+                        const Text('Prévisions Demain', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary)),
+                        const SizedBox(height: 16),
+                        _buildWeatherDataRow(Icons.thermostat_outlined, 'Temp. Max',     '${wd.tomorrowTempMax.toStringAsFixed(1)} °C'),
+                        _buildWeatherDataRow(Icons.cloud_outlined, 'Nuages',             '${wd.tomorrowCloudCover}%'),
+                        _buildWeatherDataRow(Icons.wb_sunny_outlined, 'Irradiance totale', '${wd.tomorrowIrradianceSum.toStringAsFixed(1)} MJ/m²'),
                         const SizedBox(height: 12),
-                        const Text('42.2 kWh', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+                          decoration: BoxDecoration(
+                            color: _cloudColor(wd.tomorrowCloudCover).withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: _cloudColor(wd.tomorrowCloudCover).withOpacity(0.3)),
+                          ),
+                          child: Text(
+                            '${_cloudLabel(wd.tomorrowCloudCover)} — ${wd.tomorrowIrradianceSum > 15 ? 'Bonne production attendue' : wd.tomorrowIrradianceSum > 8 ? 'Production modérée' : 'Production faible'}',
+                            style: TextStyle(fontWeight: FontWeight.bold, color: _cloudColor(wd.tomorrowCloudCover)),
+                          ),
+                        ),
                       ],
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryYellow,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Text('DEMAIN', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white)),
-                    )
-                  ],
-                ),
-              ),
-              
-              const SizedBox(height: 32),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: const BoxDecoration(color: Colors.green, shape: BoxShape.circle),
                   ),
-                  const SizedBox(width: 8),
-                  const Text('Modèle entraîné avec succès le 24/05/2024', style: TextStyle(fontSize: 10, fontStyle: FontStyle.italic, color: Colors.grey)),
                 ],
-              ),
-              const SizedBox(height: 40),
-            ],
+              ],
+            ),
           );
         },
       ),
     );
   }
 }
-
-

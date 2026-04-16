@@ -1,4 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:table_calendar/table_calendar.dart';
+import '../models/mesure_model.dart';
+import '../services/mesure_service.dart';
+import '../providers/installation_provider.dart';
 import '../theme/app_theme.dart';
 
 class HistoryScreen extends StatefulWidget {
@@ -9,15 +15,55 @@ class HistoryScreen extends StatefulWidget {
 }
 
 class _HistoryScreenState extends State<HistoryScreen> {
-  int _selectedTab = 1; // 0: Heure, 1: Jour, 2: Semaine, 3: Mois
+  // 0: JOUR, 1: MOIS, 2: ANNÉE
+  int _selectedPeriod = 0;
   
-  Widget _buildTopTab(String title, int index) {
-    bool isSelected = _selectedTab == index;
+  DateTime _focusedDay = DateTime.now();
+  DateTime _selectedDay = DateTime.now();
+
+  final MesureService _mesureService = MesureService();
+  Future<List<MesureAgregee>>? _dataFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadData();
+    });
+  }
+
+  void _loadData() {
+    final provider = Provider.of<InstallationProvider>(context, listen: false);
+    // On utilise l'ID de l'installation et de l'utilisateur
+    final installationId = provider.installation?.id ?? 'test_installation';
+    final userId = provider.installation?.userId ?? 'test_user';
+
+    setState(() {
+      if (_selectedPeriod == 0) {
+        _dataFuture = _mesureService.getAggregatedDataByHour(userId, installationId, _selectedDay);
+      } else if (_selectedPeriod == 1) {
+        _dataFuture = _mesureService.getAggregatedDataByDay(userId, installationId, _selectedDay);
+      } else if (_selectedPeriod == 2) {
+        _dataFuture = _mesureService.getAggregatedDataByMonth(userId, installationId, _selectedDay);
+      }
+    });
+  }
+
+  // --- BUILDERS WIDGETS ---
+
+  Widget _buildTopTab(String title, int periodIndex) {
+    final bool isSelected = _selectedPeriod == periodIndex;
     return Expanded(
       child: GestureDetector(
-        onTap: () => setState(() => _selectedTab = index),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+        onTap: () {
+          setState(() {
+            _selectedPeriod = periodIndex;
+            _loadData();
+          });
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 11),
           decoration: BoxDecoration(
             color: isSelected ? AppTheme.primaryYellow : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
@@ -27,8 +73,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
               title,
               style: TextStyle(
                 fontWeight: FontWeight.bold,
-                color: isSelected ? AppTheme.textDark : AppTheme.textDark.withOpacity(0.6),
-                fontSize: 14,
+                color: isSelected ? AppTheme.bgDeep : AppTheme.textMuted,
+                fontSize: 13,
               ),
             ),
           ),
@@ -39,134 +85,75 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Widget _buildCalendarCard() {
     return Container(
-      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.glassWhite,
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10, offset: const Offset(0, 4))
-        ],
+        border: Border.all(color: AppTheme.glassBorder),
       ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Icon(Icons.chevron_left, color: AppTheme.textDark),
-              Row(
-                children: const [
-                  Icon(Icons.calendar_month, color: AppTheme.primaryYellow, size: 20),
-                  SizedBox(width: 8),
-                  Text('Octobre 2023', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textDark)),
-                ],
-              ),
-              const Icon(Icons.chevron_right, color: AppTheme.textDark),
-            ],
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TableCalendar(
+        locale: 'fr',
+        firstDay: DateTime.utc(2020, 1, 1),
+        lastDay: DateTime.now().add(const Duration(days: 365)),
+        focusedDay: _focusedDay,
+        selectedDayPredicate: (day) => isSameDay(_selectedDay, day),
+        onDaySelected: (selectedDay, focusedDay) {
+          setState(() {
+            _selectedDay = selectedDay;
+            _focusedDay = focusedDay; 
+            _loadData();
+          });
+        },
+        calendarStyle: CalendarStyle(
+          selectedDecoration: const BoxDecoration(
+            color: AppTheme.primaryYellow,
+            shape: BoxShape.circle,
           ),
-          const SizedBox(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: ['LU', 'MA', 'ME', 'JE', 'VE', 'SA', 'DI']
-                .map((day) => Expanded(
-                      child: Center(
-                        child: Text(day, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textDark.withOpacity(0.4))),
-                      ),
-                    ))
-                .toList(),
+          todayDecoration: BoxDecoration(
+            color: AppTheme.primaryYellow.withOpacity(0.3),
+            shape: BoxShape.circle,
           ),
-          const SizedBox(height: 16),
-          _buildCalendarRow(['28', '29', '30', '1', '2', '3', '4'], isPrevMonth: true),
-          const SizedBox(height: 12),
-          _buildCalendarRow(['5', '6', '7', '8', '9', '10', '11'], selectedIndex: 0),
-        ],
+          defaultTextStyle: const TextStyle(color: AppTheme.textPrimary),
+          weekendTextStyle: const TextStyle(color: AppTheme.textSecondary),
+          outsideTextStyle: const TextStyle(color: Colors.white12),
+        ),
+        headerStyle: const HeaderStyle(
+          formatButtonVisible: false,
+          titleCentered: true,
+          titleTextStyle: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 16),
+          leftChevronIcon: Icon(Icons.chevron_left, color: AppTheme.textSecondary),
+          rightChevronIcon: Icon(Icons.chevron_right, color: AppTheme.textSecondary),
+        ),
+        daysOfWeekStyle: const DaysOfWeekStyle(
+          weekdayStyle: TextStyle(color: AppTheme.textMuted, fontWeight: FontWeight.bold, fontSize: 12),
+          weekendStyle: TextStyle(color: AppTheme.textMuted, fontWeight: FontWeight.bold, fontSize: 12),
+        ),
       ),
     );
   }
 
-  Widget _buildCalendarRow(List<String> days, {bool isPrevMonth = false, int selectedIndex = -1}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: List.generate(days.length, (index) {
-        bool isSelected = index == selectedIndex;
-        bool isGreyed = isPrevMonth && index < 3; // Mocking prev month days
-        
-        return Expanded(
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 4),
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            decoration: BoxDecoration(
-              color: isSelected ? AppTheme.primaryYellow : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Center(
-              child: Text(
-                days[index],
-                style: TextStyle(
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                  fontSize: 14,
-                  color: isSelected ? AppTheme.textDark : (isGreyed ? AppTheme.textDark.withOpacity(0.2) : AppTheme.textDark),
-                ),
-              ),
-            ),
-          ),
-        );
-      }),
-    );
-  }
-
-  Widget _buildSummaryCard(IconData icon, String title, String value, String change) {
+  Widget _buildSummaryCard(IconData icon, String title, String value) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.glassWhite,
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10, offset: const Offset(0, 4))
-        ],
+        border: Border.all(color: AppTheme.glassBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(icon, size: 14, color: AppTheme.primaryYellow),
-              const SizedBox(width: 8),
-              Text(title, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textDark.withOpacity(0.6))),
-            ],
-          ),
+          Row(children: [
+             Icon(icon, size: 14, color: AppTheme.primaryYellow),
+             const SizedBox(width: 8),
+             Expanded(
+               child: Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
+                 overflow: TextOverflow.ellipsis,
+               ),
+             ),
+          ]),
           const SizedBox(height: 12),
-          Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              const Icon(Icons.trending_up, color: AppTheme.accentGreen, size: 12),
-              const SizedBox(width: 4),
-              Text(change, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.accentGreen)),
-            ],
-          )
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDataRow(String time, String prod, String temp, Color statusColor) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: Colors.grey.withOpacity(0.05))),
-      ),
-      child: Row(
-        children: [
-          Expanded(flex: 2, child: Text(time, style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textDark))),
-          Expanded(flex: 2, child: Text(prod, style: TextStyle(color: AppTheme.textDark.withOpacity(0.8)))),
-          Expanded(flex: 2, child: Text(temp, style: TextStyle(color: AppTheme.textDark.withOpacity(0.8)))),
-          Expanded(
-            flex: 1, 
-            child: Align(
-              alignment: Alignment.center,
-              child: Container(width: 8, height: 8, decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle)),
-            )
-          ),
+          Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
         ],
       ),
     );
@@ -174,124 +161,167 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    String timeHeader = 'HEURE';
+    if (_selectedPeriod == 1) timeHeader = 'DATE';
+    if (_selectedPeriod == 2) timeHeader = 'MOIS';
+
     return Scaffold(
+      backgroundColor: AppTheme.bgDeep,
       appBar: AppBar(
-        title: const Text('Historique', style: TextStyle(fontWeight: FontWeight.bold)),
-        elevation: 0,
-        backgroundColor: AppTheme.backgroundLight,
+        backgroundColor: AppTheme.bgDeep,
+        title: const Text('Historique'),
         actions: [
-          Container(
-            margin: const EdgeInsets.only(right: 16, top: 8, bottom: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              color: AppTheme.primaryYellow,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: const [
-                Icon(Icons.download, size: 16, color: AppTheme.textDark),
-                SizedBox(width: 8),
-                Text('Exporter', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.textDark)),
-              ],
-            ),
-          )
+          GestureDetector(
+             onTap: () {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export en cours...')));
+             },
+             child: Container(
+                margin: const EdgeInsets.only(right: 16, top: 10, bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                   color: AppTheme.primaryYellowDim,
+                   borderRadius: BorderRadius.circular(10),
+                   border: Border.all(color: AppTheme.primaryYellow.withOpacity(0.4)),
+                ),
+                child: Row(
+                   children: const [
+                      Icon(Icons.download, size: 16, color: AppTheme.primaryYellow),
+                      SizedBox(width: 6),
+                      Text('Exporter', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryYellow, fontSize: 13)),
+                   ],
+                ),
+             ),
+          ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(24.0),
-        children: [
-          // Top Segmented Control
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: AppTheme.accentYellowLight,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              children: [
-                _buildTopTab('Heure', 0),
-                _buildTopTab('Jour', 1),
-                _buildTopTab('Semaine', 2),
-                _buildTopTab('Mois', 3),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
+      body: FutureBuilder<List<MesureAgregee>>(
+        future: _dataFuture,
+        builder: (context, snapshot) {
+          bool isLoading = snapshot.connectionState == ConnectionState.waiting;
+          bool hasError = snapshot.hasError;
+          List<MesureAgregee> data = snapshot.data ?? [];
+
+          // Calcul des KPI
+          double totalProduction = 0.0;
+          double totalConsumption = 0.0;
           
-          // Calendar
-          _buildCalendarCard(),
-          const SizedBox(height: 24),
-          
-          // Summary Cards
-          Row(
+          if (!isLoading && !hasError && data.isNotEmpty) {
+            for (final dp in data) {
+              totalProduction += dp.productionTotale;
+              totalConsumption += dp.consommationTotale;
+            }
+          }
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
             children: [
-              Expanded(child: _buildSummaryCard(Icons.flash_on, 'Total Produit', '145.2 kWh', '+12% vs. hier')),
-              const SizedBox(width: 16),
-              Expanded(child: _buildSummaryCard(Icons.wb_sunny_outlined, 'Irradiance', '850 W/m²', '+5% moy.')),
-            ],
-          ),
-          const SizedBox(height: 32),
-          
-          // Details Section
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Détails des mesures', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
+              // Sélecteur de période
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEDF2F7),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Text('30 mesures', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF2D3748))),
-              )
-            ],
-          ),
-          const SizedBox(height: 16),
-          
-          // Data Table
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10, offset: const Offset(0, 4))
-              ],
-            ),
-            child: Column(
-              children: [
-                // Header
+                 padding: const EdgeInsets.all(4),
+                 decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.05),
+                    borderRadius: BorderRadius.circular(16),
+                 ),
+                 child: Row(children: [
+                    _buildTopTab('JOUR', 0),
+                    _buildTopTab('MOIS', 1),
+                    _buildTopTab('ANNÉE', 2),
+                 ]),
+              ),
+              const SizedBox(height: 20),
+
+              // Calendrier
+              _buildCalendarCard(),
+              const SizedBox(height: 20),
+
+              // Cartes de Résumé
+              Row(
+                 children: [
+                    Expanded(child: _buildSummaryCard(Icons.flash_on, 'Prod. totale', '${totalProduction.toStringAsFixed(1)} kWh')),
+                    const SizedBox(width: 12),
+                    Expanded(child: _buildSummaryCard(Icons.power_outlined, 'Cons. totale', '${totalConsumption.toStringAsFixed(1)} kWh')),
+                 ],
+              ),
+              const SizedBox(height: 24),
+
+              // Titre du tableau
+              Row(
+                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                 children: [
+                    const Text('Détails des mesures', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+                    if (!isLoading && !hasError)
+                      Container(
+                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                         decoration: BoxDecoration(
+                            color: AppTheme.glassWhite,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppTheme.glassBorder),
+                         ),
+                         child: Text('${data.length} résultats', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.primaryYellow)),
+                      ),
+                 ],
+              ),
+              const SizedBox(height: 14),
+
+              // Contenu du tableau ou Loading/Error state
+              if (isLoading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Center(child: CircularProgressIndicator(color: AppTheme.primaryYellow)),
+                )
+              else if (hasError)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Row(
-                    children: [
-                      Expanded(flex: 2, child: Text('HEURE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.textDark.withOpacity(0.4)))),
-                      Expanded(flex: 2, child: Text('PROD.', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.textDark.withOpacity(0.4)))),
-                      Expanded(flex: 2, child: Text('TEMP.', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.textDark.withOpacity(0.4)))),
-                      Expanded(flex: 1, child: Align(alignment: Alignment.center, child: Text('ÉTAT', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.textDark.withOpacity(0.4))))),
-                    ],
+                  padding: const EdgeInsets.symmetric(vertical: 40),
+                  child: Center(
+                    child: Text('Erreur de chargement: ${snapshot.error}', style: const TextStyle(color: AppTheme.accentRed)),
                   ),
+                )
+              else if (data.isEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 40),
+                  decoration: BoxDecoration(color: AppTheme.glassWhite, borderRadius: BorderRadius.circular(20)),
+                  child: const Center(child: Text("Aucune donnée disponible", style: TextStyle(color: AppTheme.textSecondary))),
+                )
+              else
+                Container(
+                   decoration: BoxDecoration(
+                      color: AppTheme.glassWhite,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppTheme.glassBorder),
+                   ),
+                   clipBehavior: Clip.hardEdge,
+                   child: SingleChildScrollView(
+                     scrollDirection: Axis.horizontal,
+                     child: Theme(
+                       data: Theme.of(context).copyWith(
+                          dividerColor: Colors.white.withOpacity(0.05),
+                       ),
+                       child: DataTable(
+                         columnSpacing: 35,
+                         dataRowMinHeight: 48,
+                         dataRowMaxHeight: 48,
+                         headingRowHeight: 40,
+                         columns: [
+                           DataColumn(label: Text(timeHeader, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textMuted))),
+                           const DataColumn(label: Text('PROD (kWh)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textMuted))),
+                           const DataColumn(label: Text('CONS (kWh)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textMuted))),
+                         ],
+                         rows: data.map((item) {
+                           return DataRow(
+                             cells: [
+                               DataCell(Text(item.periodeLabel, style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textPrimary, fontSize: 13))),
+                               DataCell(Text(item.productionTotale.toStringAsFixed(2), style: const TextStyle(color: AppTheme.accentGreen, fontSize: 13, fontWeight: FontWeight.bold))),
+                               DataCell(Text(item.consommationTotale.toStringAsFixed(2), style: const TextStyle(color: AppTheme.accentRed, fontSize: 13, fontWeight: FontWeight.bold))),
+                             ]
+                           );
+                         }).toList(),
+                       ),
+                     ),
+                   ),
                 ),
-                // Rows
-                _buildDataRow('14:00', '4.2 kWh', '28°C', const Color(0xFF38A169)), // Green
-                _buildDataRow('13:00', '5.1 kWh', '29°C', const Color(0xFF38A169)),
-                _buildDataRow('12:00', '5.8 kWh', '31°C', const Color(0xFF38A169)),
-                _buildDataRow('11:00', '4.5 kWh', '26°C', const Color(0xFFD69E2E)), // Yellow warning
-                _buildDataRow('10:00', '3.2 kWh', '24°C', const Color(0xFF38A169)),
-              ],
-            ),
-          ),
-          
-          const SizedBox(height: 24),
-          Center(
-            child: TextButton(
-              onPressed: () {},
-              child: const Text('Charger plus de données', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryYellow)),
-            ),
-          ),
-          const SizedBox(height: 40),
-        ],
+            ],
+          );
+        }
       ),
     );
   }
