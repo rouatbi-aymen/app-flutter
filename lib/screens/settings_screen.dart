@@ -2,19 +2,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme/app_theme.dart';
-import '../providers/theme_provider.dart';
 import '../providers/auth_provider.dart';
-import '../providers/weather_provider.dart';
-import '../services/location_service.dart';
-import 'login_screen.dart';
 import 'auth_gate.dart';
-import 'map_picker_screen.dart';
 import 'pv_setup_screen.dart';
 import 'edit_profile_screen.dart';
 import '../providers/installation_provider.dart';
 import '../providers/data_provider.dart';
-import '../services/firestore_historical_service.dart';
-import 'package:latlong2/latlong.dart';
+import '../services/seed_service.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -24,7 +18,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final TextEditingController _ipController  = TextEditingController(text: '192.168.1.100');
+
 
   @override
   void initState() {
@@ -38,11 +32,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
 
-  @override
-  void dispose() {
-    _ipController.dispose();
-    super.dispose();
-  }
+
 
   // ── Helpers ───────────────────────────────────────────────────────────────
   Widget _sectionLabel(String t) => Padding(
@@ -251,21 +241,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
 
               const SizedBox(height: 32),
-              _sectionLabel('CONNEXION MQTT'),
-              _glassTextField(ctrl: _ipController, label: 'Adresse IP / Broker MQTT', icon: Icons.wifi),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Configuration enregistrée'))),
-                  child: const Text('Enregistrer la connexion'),
-                ),
-              ),
-
-
-
-
-              const SizedBox(height: 32),
               _sectionLabel('À PROPOS'),
               _glassCard(
                 child: const Row(
@@ -285,6 +260,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               
 
 
+
+              
               const SizedBox(height: 32),
               SizedBox(
                 width: double.infinity,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/realtime_measurement.dart';
 import '../services/firestore_realtime_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/format_utils.dart';
 
 class RealtimeDashboard extends StatelessWidget {
   final String userId;
@@ -74,9 +75,9 @@ class RealtimeDashboard extends StatelessWidget {
             mainAxisSpacing: 15,
             crossAxisSpacing: 15,
             children: [
-              _buildMetric('Consommation AC', '${m.consommationAC.toStringAsFixed(1)} W', Icons.bolt, AppTheme.primaryYellow),
-              _buildMetric('Production AC', '${m.productionAC.toStringAsFixed(1)} W', Icons.wb_sunny_outlined, Colors.orange),
-              _buildMetric('Production DC', '${m.productionDC.toStringAsFixed(1)} W', Icons.solar_power, Colors.blueAccent),
+              _buildMetric('Consommation AC', FormatUtils.formatPower(m.consommationAC), Icons.bolt, AppTheme.primaryYellow),
+              _buildMetric('Production AC', FormatUtils.formatPower(m.productionAC), Icons.wb_sunny_outlined, Colors.orange),
+              _buildMetric('Production DC', FormatUtils.formatPower(m.productionDC), Icons.solar_power, Colors.blueAccent),
               _buildMetric('Rendement', '${m.rendement.toStringAsFixed(1)} %', Icons.speed, _getRendementColor(m.rendement)),
             ],
           ),
@@ -148,7 +149,7 @@ class RealtimeDashboard extends StatelessWidget {
       children: [
         Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 6),
-        Text('${val.toStringAsFixed(0)}W', style: const TextStyle(color: Colors.white, fontSize: 12)),
+        Text(FormatUtils.formatPower(val), style: const TextStyle(color: Colors.white, fontSize: 12)),
       ],
     );
   }

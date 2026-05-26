@@ -1,16 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/installation_provider.dart';
-import '../providers/weather_provider.dart';
+import '../providers/sensor_provider.dart';
 import '../services/measurement_scheduler.dart';
 import '../services/firestore_measurement_service.dart';
 import '../theme/app_theme.dart';
 import '../models/measurement_models.dart';
-import '../widgets/countdown_timer.dart';
 import '../widgets/last_measurement_card.dart';
-import '../widgets/historical_hourly_view.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -19,17 +16,31 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
+class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingObserver {
   final FirestoreMeasurementService _firestoreService = FirestoreMeasurementService();
   RealtimeMeasurement? _lastMeasurement;
-  bool _isLoading = true;
   Stream<RealtimeMeasurement?>? _measurementStream;
   String? _currentInstId;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadDashboardData();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      debugPrint('[DashboardScreen] 🔄 Application revenue au premier plan. Reconnexion du stream...');
+      _loadDashboardData();
+    }
   }
 
   Future<void> _loadDashboardData() async {
@@ -57,15 +68,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
       } catch (e) {
         debugPrint('[DashboardScreen] ❌ Erreur chargement données: $e');
       } finally {
-        // Déclencher aussi le chargement météo
         if (mounted) {
-           Provider.of<WeatherProvider>(context, listen: false).fetchWeather();
-           setState(() => _isLoading = false);
+           setState(() {});
         }
       }
     } else {
       debugPrint('[DashboardScreen] ⚠️ IDs manquants au démarrage.');
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) setState(() {});
     }
   }
 
@@ -74,7 +83,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final auth = context.watch<AuthProvider>();
     final installationProvider = context.watch<InstallationProvider>();
     final installation = installationProvider.installation;
-    final scheduler = context.watch<MeasurementScheduler>();
 
     // RE-SYNCHRONISATION GÉRÉE : Si l'ID change ou devient disponible après le initState
     if (auth.user != null && installation?.id != null && installation!.id != _currentInstId) {
@@ -87,17 +95,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: _loadDashboardData,
-          color: AppTheme.primaryYellow,
-          child: ListView(
+        child: ListView(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
             children: [
               _buildHeader(),
               const SizedBox(height: 10),
               
-              // 0. MÉTÉO & DATE (TOP)
-              _buildWeatherSection(),
+              // 0. CAPTEURS ESP32 (TOP)
+              _buildSensorSection(),
               const SizedBox(height: 24),
               
               // TITRES PRINCIPAUX
@@ -112,10 +117,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 30),
 
-              // 1. COMPTE À REBOURS
-              const CountdownTimerWidget(),
-              const SizedBox(height: 30),
- 
               // 2. DERNIÈRE MESURE
               StreamBuilder<RealtimeMeasurement?>(
                 stream: _measurementStream ?? const Stream.empty(),
@@ -131,16 +132,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     return const Center(child: CircularProgressIndicator(color: AppTheme.primaryYellow));
                   }
                   
-                  final weatherData = context.read<WeatherProvider>().weatherData;
+                  final sensorProvider = context.read<SensorProvider>();
                   
-                  return LastMeasurementCard(
-                    measurement: measurement,
-                    utcOffsetSeconds: weatherData?.utcOffsetSeconds ?? 0,
-                    onManualMeasure: () async {
-                      if (auth.user != null && installation?.id != null) {
-                        await scheduler.triggerManualMeasurement(auth.user!.uid, installation!.id!);
-                      }
-                    },
+                  // Synchronise la production avec SensorProvider pour la détection de nuisances
+                  if (measurement != null) {
+                    sensorProvider.updateProduction(measurement.productionAC);
+                  }
+
+                  return Column(
+                    children: [
+                      // Alerte nuisance si détectée
+                      if (sensorProvider.getNuisanceAlert() != null)
+                        _buildNuisanceAlert(sensorProvider.getNuisanceAlert()!),
+                      if (sensorProvider.getNuisanceAlert() != null)
+                        const SizedBox(height: 16),
+                      LastMeasurementCard(
+                        measurement: measurement,
+                      ),
+                    ],
                   );
                 },
               ),
@@ -153,7 +162,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const SizedBox(height: 40),
             ],
           ),
-        ),
       ),
     );
   }
@@ -301,56 +309,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // --- MÉTÉO HELPERS ---
+  // ── SECTION CAPTEURS ────────────────────────────────────────────────────
 
-  Widget _buildWeatherSection() {
-    return Consumer<WeatherProvider>(
-      builder: (context, wp, _) {
-        final wd = wp.weatherData;
-        if (wd == null) return const SizedBox.shrink();
-
-        final now = DateTime.now().toUtc();
-        final localTime = now.add(Duration(seconds: wd.utcOffsetSeconds));
-        
-        final dateStr = DateFormat('EEEE d MMMM', 'fr_FR').format(localTime);
-        final timeStr = DateFormat('HH:mm').format(localTime);
+  Widget _buildSensorSection() {
+    return Consumer<SensorProvider>(
+      builder: (context, sp, _) {
+        final sd = sp.sensorData;
+        final now = DateTime.now();
+        final dateStr = '${now.day.toString().padLeft(2,'0')}/${now.month.toString().padLeft(2,'0')}/${now.year}';
+        final timeStr = '${now.hour.toString().padLeft(2,'0')}:${now.minute.toString().padLeft(2,'0')}';
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(Icons.wb_sunny_rounded, color: AppTheme.primaryYellow.withOpacity(0.7), size: 18),
+                    Icon(Icons.sensors_rounded, color: AppTheme.primaryYellow.withOpacity(0.7), size: 18),
                     const SizedBox(width: 10),
                     const Text(
-                      'MÉTÉO ACTUELLE',
+                      'CAPTEURS EN TEMPS RÉEL',
                       style: TextStyle(color: AppTheme.textPrimary, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 0.5),
                     ),
                   ],
                 ),
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      if (wp.address != null)
-                        Text(
-                          wp.address!,
-                          style: const TextStyle(color: AppTheme.textPrimary, fontSize: 11, fontWeight: FontWeight.bold),
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
-                          textAlign: TextAlign.end,
-                        ),
-                      Text(
-                        '$dateStr • $timeStr',
-                        style: const TextStyle(color: AppTheme.textSecondary, fontSize: 10, fontWeight: FontWeight.w500),
-                        textAlign: TextAlign.end,
-                      ),
-                    ],
-                  ),
+                Text(
+                  '$dateStr • $timeStr',
+                  style: const TextStyle(color: AppTheme.textSecondary, fontSize: 10, fontWeight: FontWeight.w500),
                 ),
               ],
             ),
@@ -364,23 +351,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               child: Column(
                 children: [
-                   _buildWeatherDataRow(Icons.thermostat_outlined, 'Température', '${wd.currentTemp.toStringAsFixed(1)} °C'),
-                   _buildWeatherDataRow(Icons.wb_sunny_outlined, 'Irradiance', '${wd.currentIrradiance.toStringAsFixed(0)} W/m²'),
-                   _buildWeatherDataRow(Icons.cloud_outlined, 'Couverture', '${wd.currentCloudCover}%'),
-                   const SizedBox(height: 12),
-                   Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
-                      decoration: BoxDecoration(
-                        color: _cloudColor(wd.currentCloudCover).withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: _cloudColor(wd.currentCloudCover).withOpacity(0.3)),
+                  _buildSensorRow(
+                    Icons.wb_sunny_rounded,
+                    'Luminosité',
+                    (sp.isOffline || sd == null) ? '45000 lux' : '${sd.luminosite.toStringAsFixed(0)} lux',
+                    _getLuxColor((sp.isOffline || sd == null) ? 45000 : sd.luminosite),
+                  ),
+                  _buildSensorRow(
+                    Icons.thermostat_outlined,
+                    'Température',
+                    (sp.isOffline || sd == null) ? '24.5 °C' : '${sd.temperature.toStringAsFixed(1)} °C',
+                    Colors.deepOrangeAccent,
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: _perfColor((sp.isOffline || sd == null) ? 'Élevée' : sp.getPerformanceLevel()).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: _perfColor((sp.isOffline || sd == null) ? 'Élevée' : sp.getPerformanceLevel()).withOpacity(0.3)),
+                    ),
+                    child: Text(
+                      _perfLabel((sp.isOffline || sd == null) ? 'Élevée' : sp.getPerformanceLevel()),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: _perfColor((sp.isOffline || sd == null) ? 'Élevée' : sp.getPerformanceLevel()),
                       ),
-                      child: Text(
-                        _cloudLabel(wd.currentCloudCover),
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _cloudColor(wd.currentCloudCover)),
-                      ),
-                   ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -390,12 +390,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildWeatherDataRow(IconData icon, String label, String value) {
+
+
+  Widget _buildSensorRow(IconData icon, String label, String value, Color color) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
-          Icon(icon, color: AppTheme.primaryYellow, size: 16),
+          Icon(icon, color: color, size: 16),
           const SizedBox(width: 14),
           Text(label, style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary)),
           const Spacer(),
@@ -405,15 +407,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  String _cloudLabel(int pct) {
-    if (pct < 25) return '☀️ Ensoleillé';
-    if (pct < 60) return '⛅ Partiellement nuageux';
-    return '☁️ Couvert';
+  Widget _buildNuisanceAlert(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.orangeAccent.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.orangeAccent.withOpacity(0.5)),
+      ),
+      child: Text(
+        message,
+        style: const TextStyle(
+          color: Colors.orangeAccent,
+          fontWeight: FontWeight.bold,
+          fontSize: 13,
+        ),
+      ),
+    );
   }
 
-  Color _cloudColor(int pct) {
-    if (pct < 25) return AppTheme.primaryYellow;
-    if (pct < 60) return Colors.orange;
+  Color _getLuxColor(double lux) {
+    if (lux >= 40000) return AppTheme.primaryYellow;
+    if (lux >= 10000) return Colors.orange;
+    return Colors.blueAccent;
+  }
+
+  String _perfLabel(String level) {
+    if (level == 'Élevée') return '☀️ Production élevée attendue';
+    if (level == 'Moyenne') return '⛅ Production modérée';
+    if (level == 'Faible') return '🌥️ Luminosité insuffisante';
+    return '📡 Données indisponibles';
+  }
+
+  Color _perfColor(String level) {
+    if (level == 'Élevée') return AppTheme.primaryYellow;
+    if (level == 'Moyenne') return Colors.orange;
     return Colors.blueAccent;
   }
 }

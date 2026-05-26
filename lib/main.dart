@@ -1,4 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:flutter/material.dart';
@@ -9,7 +10,7 @@ import 'screens/auth_gate.dart';
 import 'providers/data_provider.dart';
 import 'providers/theme_provider.dart';
 import 'providers/auth_provider.dart';
-import 'providers/weather_provider.dart';
+import 'providers/sensor_provider.dart';
 import 'providers/installation_provider.dart';
 
 import 'services/background_logic.dart';
@@ -18,6 +19,12 @@ import 'services/measurement_scheduler.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  
+  // Activation de la persistance offline Firestore
+  FirebaseFirestore.instance.settings = const Settings(
+    persistenceEnabled: true,
+    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+  );
   
   // Initialisation du service d'arrière-plan (Workmanager)
   await BackgroundService.init();
@@ -48,13 +55,13 @@ Future<void> main() async {
           },
         ),
 
-        // WeatherProvider: linked to AuthProvider AND InstallationProvider
-        // This ensures weather refreshes automatically when location is set.
-        ChangeNotifierProxyProvider2<AuthProvider, InstallationProvider, WeatherProvider>(
-          create: (_) => WeatherProvider(),
-          update: (_, auth, installation, weather) {
-            weather!.updateUser(auth.user, installation.installation);
-            return weather;
+        // SensorProvider: linked to AuthProvider AND InstallationProvider
+        // Reads ESP32 sensor data (luminosity + temperature) from Firebase.
+        ChangeNotifierProxyProvider2<AuthProvider, InstallationProvider, SensorProvider>(
+          create: (_) => SensorProvider(),
+          update: (_, auth, installation, sensor) {
+            sensor!.updateUser(auth.user, installation.installation);
+            return sensor;
           },
         ),
       ],

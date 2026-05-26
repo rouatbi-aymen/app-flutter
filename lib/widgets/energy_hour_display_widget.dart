@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/energy_data_model.dart';
 import '../services/firebase_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/format_utils.dart';
 
 class EnergyHourDisplayWidget extends StatelessWidget {
   final String userId;
@@ -98,19 +99,19 @@ class EnergyHourDisplayWidget extends StatelessWidget {
                 children: [
                   _buildMetricTile(
                     'Consommation AC',
-                    '${data.consommationAC.toStringAsFixed(1)} W',
+                    FormatUtils.formatPower(data.consommationAC),
                     Icons.bolt,
                     AppTheme.primaryYellow,
                   ),
                   _buildMetricTile(
                     'Production AC',
-                    '${data.productionAC.toStringAsFixed(1)} W',
+                    FormatUtils.formatPower(data.productionAC),
                     Icons.wb_sunny_outlined,
                     Colors.orange,
                   ),
                   _buildMetricTile(
                     'Production DC',
-                    data.productionDC != null ? '${data.productionDC!.toStringAsFixed(1)} W' : 'Non mesuré',
+                    data.productionDC != null ? FormatUtils.formatPower(data.productionDC!) : 'Non mesuré',
                     Icons.solar_power,
                     Colors.blueAccent,
                   ),

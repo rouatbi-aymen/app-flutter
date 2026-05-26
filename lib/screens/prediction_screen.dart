@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:fl_chart/fl_chart.dart';
-import '../providers/weather_provider.dart';
+import '../providers/sensor_provider.dart';
+import '../providers/auth_provider.dart';
+import '../providers/installation_provider.dart';
+import '../widgets/live_production_dc_widget.dart';
 import '../theme/app_theme.dart';
+import '../utils/format_utils.dart';
 
 class PredictionScreen extends StatefulWidget {
   const PredictionScreen({super.key});
@@ -11,156 +14,404 @@ class PredictionScreen extends StatefulWidget {
   State<PredictionScreen> createState() => _PredictionScreenState();
 }
 
-class _PredictionScreenState extends State<PredictionScreen> {
+class _PredictionScreenState extends State<PredictionScreen>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _pulseController;
+  late Animation<double> _pulseAnimation;
+
   @override
   void initState() {
     super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    )..repeat(reverse: true);
+    _pulseAnimation = Tween<double>(begin: 0.7, end: 1.0).animate(
+      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+    );
+
+    // Rafraîchir au premier rendu
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      Provider.of<WeatherProvider>(context, listen: false).fetchWeather();
+      Provider.of<SensorProvider>(context, listen: false).refresh();
     });
   }
 
-  // ── Helpers ───────────────────────────────────────────────────────────────
-  Widget _glassCard({required Widget child, EdgeInsetsGeometry? padding, BorderRadius? radius}) {
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  // ── Helpers visuels ───────────────────────────────────────────────────────
+
+  Widget _glassCard({required Widget child, EdgeInsetsGeometry? padding}) {
     return Container(
       width: double.infinity,
       padding: padding ?? const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppTheme.glassWhite,
-        borderRadius: radius ?? BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppTheme.glassBorder),
       ),
       child: child,
     );
   }
 
-  String _cloudLabel(int pct) {
-    if (pct < 25) return '☀️ Ensoleillé';
-    if (pct < 60) return '⛅ Partiellement nuageux';
-    return '☁️ Couvert';
-  }
-
-  Color _cloudColor(int pct) {
-    if (pct < 25) return AppTheme.primaryYellow;
-    if (pct < 60) return Colors.orange;
-    return Colors.blueAccent;
-  }
-
-  String _predictionEmoji(String level) {
-    if (level == 'Élevée') return '☀️';
-    if (level == 'Moyenne') return '⛅';
-    return '☁️';
-  }
-
-  Color _predictionColor(String level) {
+  Color _perfColor(String level) {
     if (level == 'Élevée') return AppTheme.primaryYellow;
     if (level == 'Moyenne') return Colors.orange;
     return Colors.blueAccent;
   }
 
-  Widget _buildWeatherDataRow(IconData icon, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+  String _perfEmoji(String level) {
+    if (level == 'Élevée') return '☀️';
+    if (level == 'Moyenne') return '⛅';
+    return '🌥️';
+  }
+
+  Color _getLuxColor(double lux) {
+    if (lux >= 40000) return AppTheme.primaryYellow;
+    if (lux >= 10000) return Colors.orange;
+    return Colors.blueAccent;
+  }
+
+  // ── Jauge luminosité ──────────────────────────────────────────────────────
+
+  Widget _buildLuxGauge(double lux) {
+    // Normalise entre 0 et 100 000 lux
+    final pct = (lux / 100000).clamp(0.0, 1.0);
+    final color = _getLuxColor(lux);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.wb_sunny_rounded, color: color, size: 18),
+                const SizedBox(width: 8),
+                const Text(
+                  'Luminosité',
+                  style: TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
+            Text(
+              '${lux.toStringAsFixed(0)} lux',
+              style: TextStyle(
+                  color: color, fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: LinearProgressIndicator(
+            value: pct,
+            minHeight: 10,
+            backgroundColor: Colors.white.withOpacity(0.08),
+            valueColor: AlwaysStoppedAnimation<Color>(color),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: const [
+            Text('0 lux', style: TextStyle(color: AppTheme.textMuted, fontSize: 10)),
+            Text('100 000 lux', style: TextStyle(color: AppTheme.textMuted, fontSize: 10)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ── Thermomètre simplifié ─────────────────────────────────────────────────
+
+  Widget _buildTempDisplay(double temp) {
+    final color = temp > 50
+        ? Colors.redAccent
+        : temp > 35
+            ? Colors.deepOrangeAccent
+            : Colors.tealAccent;
+
+    return Row(
+      children: [
+        Icon(Icons.thermostat_rounded, color: color, size: 36),
+        const SizedBox(width: 12),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Température capteur',
+                style: TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+            const SizedBox(height: 4),
+            Text(
+              '${temp.toStringAsFixed(1)} °C',
+              style: TextStyle(
+                  color: color, fontSize: 32, fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ── Indicateur statut capteur ─────────────────────────────────────────────
+
+  Widget _buildStatusBadge(bool isOffline) {
+    return AnimatedBuilder(
+      animation: _pulseAnimation,
+      builder: (_, __) => Opacity(
+        opacity: isOffline ? 1.0 : _pulseAnimation.value,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            color: (isOffline ? Colors.redAccent : const Color(0xFF00FFC2))
+                .withOpacity(0.15),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: (isOffline ? Colors.redAccent : const Color(0xFF00FFC2))
+                  .withOpacity(0.5),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: isOffline ? Colors.redAccent : const Color(0xFF00FFC2),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                isOffline ? 'HORS LIGNE' : 'EN LIGNE',
+                style: TextStyle(
+                  color:
+                      isOffline ? Colors.redAccent : const Color(0xFF00FFC2),
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Alerte nuisance ───────────────────────────────────────────────────────
+
+  Widget _buildNuisanceAlert(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            Colors.orangeAccent.withOpacity(0.20),
+            Colors.deepOrange.withOpacity(0.10),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.orangeAccent.withOpacity(0.5)),
+      ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: AppTheme.primaryYellowDim, borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, color: AppTheme.primaryYellow, size: 16),
+          const Text('⚠️', style: TextStyle(fontSize: 24)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'ALERTE NUISANCE',
+                  style: TextStyle(
+                    color: Colors.orangeAccent,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  message,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(width: 14),
-          Text(label, style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary)),
-          const Spacer(),
-          Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
         ],
       ),
     );
   }
 
-  Widget _buildIrradianceChart(List<double> hourlyIrradiance) {
-    if (hourlyIrradiance.isEmpty) return const SizedBox.shrink();
-    final maxVal = hourlyIrradiance.reduce((a, b) => a > b ? a : b);
-    final spots = List.generate(
-      hourlyIrradiance.length,
-      (i) => FlSpot(i.toDouble(), hourlyIrradiance[i]),
-    );
+  // ── Informations de performance ───────────────────────────────────────────
 
-    return _glassCard(
+  Widget _buildPerformanceBanner(SensorProvider sp) {
+    final level = sp.getPerformanceLevel();
+    final color = _perfColor(level);
+    final emoji = _perfEmoji(level);
+    final lux = sp.sensorData?.luminosite ?? 0;
+
+    // Estimation puissance basée sur luminosité (approximation : 1 W/m² ≈ 120 lux pour ensoleillement standard)
+    final irradEstimate = lux / 120.0;
+    final estimatedPower = irradEstimate * 10 * 0.20; // 10 m² panneau, η=20%
+
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [color.withOpacity(0.25), AppTheme.bgCard],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: color.withOpacity(0.35)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Irradiance sur 24h', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary)),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(color: AppTheme.primaryYellowDim, borderRadius: BorderRadius.circular(8)),
-                child: const Text('W/m²', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.primaryYellow)),
-              ),
+              Text(emoji, style: const TextStyle(fontSize: 40)),
+              _buildStatusBadge(sp.isOffline),
             ],
           ),
-          const SizedBox(height: 24),
-          SizedBox(
-            height: 160,
-            child: LineChart(LineChartData(
-              minX: 0,
-              maxX: (hourlyIrradiance.length - 1).toDouble(),
-              minY: 0,
-              maxY: maxVal * 1.2,
-              lineBarsData: [
-                LineChartBarData(
-                  spots: spots,
-                  isCurved: true,
-                  curveSmoothness: 0.4,
-                  color: AppTheme.primaryYellow,
-                  barWidth: 2.5,
-                  isStrokeCapRound: true,
-                  dotData: const FlDotData(show: false),
-                  belowBarData: BarAreaData(
-                    show: true,
-                    gradient: LinearGradient(
-                      colors: [AppTheme.primaryYellow.withOpacity(0.3), AppTheme.primaryYellow.withOpacity(0.0)],
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
+          const SizedBox(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Performance estimée',
+                      style: TextStyle(
+                          fontSize: 13, color: AppTheme.textSecondary)),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: color.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: color.withOpacity(0.4)),
+                    ),
+                    child: Text(
+                      'PRODUCTION $level'.toUpperCase(),
+                      style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: color),
                     ),
                   ),
-                ),
-              ],
-              titlesData: FlTitlesData(
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    interval: 6,
-                    getTitlesWidget: (value, _) {
-                      final h = value.toInt();
-                      if (h >= 0 && h <= 23) {
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text('${h}h', style: const TextStyle(fontSize: 10, color: AppTheme.textMuted)),
-                        );
-                      }
-                      return const SizedBox.shrink();
-                    },
-                  ),
-                ),
-                leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                ],
               ),
-              gridData: FlGridData(
-                show: true,
-                drawVerticalLine: false,
-                horizontalInterval: maxVal > 0 ? maxVal / 4 : 100,
-                getDrawingHorizontalLine: (_) => FlLine(color: Colors.white.withOpacity(0.05), strokeWidth: 1),
-              ),
-              borderData: FlBorderData(show: false),
-            )),
+              if (!sp.isOffline)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    const Text('Puissance estimée',
+                        style: TextStyle(
+                            fontSize: 11, color: AppTheme.textSecondary)),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(FormatUtils.formatPowerValue(estimatedPower),
+                            style: TextStyle(
+                                fontSize: 32,
+                                fontWeight: FontWeight.bold,
+                                color: color)),
+                        const SizedBox(width: 4),
+                        const Text(' kW',
+                            style: TextStyle(
+                                fontSize: 16,
+                                color: AppTheme.textSecondary,
+                                fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ],
+                ),
+            ],
           ),
         ],
       ),
     );
   }
+
+  // ── Règles de détection ───────────────────────────────────────────────────
+
+  Widget _buildDetectionRules() {
+    return _glassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Règles de détection',
+            style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: AppTheme.textPrimary),
+          ),
+          const SizedBox(height: 16),
+          _buildRuleRow(
+            '☀️ Luminosité élevée + production faible',
+            '⚠️ Nuisance probable (ombrage / saleté)',
+            Colors.orangeAccent,
+          ),
+          const SizedBox(height: 10),
+          _buildRuleRow(
+            '🌥️ Luminosité faible + production faible',
+            '✅ Normal (mauvaise météo)',
+            Colors.tealAccent,
+          ),
+          const SizedBox(height: 10),
+          _buildRuleRow(
+            '☀️ Luminosité élevée + production normale',
+            '✅ Système performant',
+            AppTheme.primaryYellow,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRuleRow(String condition, String result, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withOpacity(0.15)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(condition,
+              style: const TextStyle(
+                  color: AppTheme.textSecondary, fontSize: 12)),
+          const SizedBox(height: 4),
+          Text(result,
+              style: TextStyle(
+                  color: color, fontSize: 13, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+
+  // ── BUILD ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -168,45 +419,43 @@ class _PredictionScreenState extends State<PredictionScreen> {
       backgroundColor: AppTheme.bgDeep,
       appBar: AppBar(
         backgroundColor: AppTheme.bgDeep,
-        title: const Text('Prédiction Solaire'),
+        title: const Text('Analyse des Capteurs'),
         actions: [
-          Consumer<WeatherProvider>(
-            builder: (_, wp, __) => IconButton(
-              icon: const Icon(Icons.refresh_rounded, color: AppTheme.primaryYellow),
-              onPressed: wp.isLoading ? null : wp.fetchWeather,
+          Consumer<SensorProvider>(
+            builder: (_, sp, __) => IconButton(
+              icon: sp.isLoading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child:
+                          CircularProgressIndicator(color: AppTheme.primaryYellow, strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded,
+                      color: AppTheme.primaryYellow),
+              onPressed: sp.isLoading ? null : sp.refresh,
               tooltip: 'Actualiser',
             ),
           ),
         ],
       ),
-      body: Consumer<WeatherProvider>(
-        builder: (context, wp, _) {
-          // ── Loading ─────────────────────────────────────────────────────
-          if (wp.isLoading) {
-            return const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircularProgressIndicator(color: AppTheme.primaryYellow),
-                  SizedBox(height: 16),
-                  Text('Récupération des données météo…', style: TextStyle(color: AppTheme.textSecondary)),
-                ],
-              ),
-            );
-          }
-
-          // ── Error ────────────────────────────────────────────────────────
-          if (wp.error != null && wp.weatherData == null) {
+      body: Consumer<SensorProvider>(
+        builder: (context, sp, _) {
+          // ── Erreur sans données ─────────────────────────────────────────
+          if (sp.error != null && sp.sensorData == null) {
             return Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.cloud_off_rounded, color: AppTheme.textMuted, size: 60),
+                  const Icon(Icons.sensors_off_rounded,
+                      color: AppTheme.textMuted, size: 60),
                   const SizedBox(height: 16),
-                  Text('Erreur: ${wp.error}', style: const TextStyle(color: AppTheme.textSecondary), textAlign: TextAlign.center),
+                  Text('Erreur : ${sp.error}',
+                      style:
+                          const TextStyle(color: AppTheme.textSecondary),
+                      textAlign: TextAlign.center),
                   const SizedBox(height: 24),
                   ElevatedButton.icon(
-                    onPressed: wp.fetchWeather,
+                    onPressed: sp.refresh,
                     icon: const Icon(Icons.refresh),
                     label: const Text('Réessayer'),
                   ),
@@ -215,109 +464,127 @@ class _PredictionScreenState extends State<PredictionScreen> {
             );
           }
 
-          final wd     = wp.weatherData;
-          final level  = wp.getPredictionLevel();
-          final powerW = wp.getEstimatedPowerNetW();
+          final sd = sp.sensorData;
+          final alert = sp.getNuisanceAlert();
+          
+          final auth = context.read<AuthProvider>();
+          final installation = context.read<InstallationProvider>().installation;
+          final userId = auth.user?.uid;
+          final instId = installation?.id;
 
           return RefreshIndicator(
             color: AppTheme.primaryYellow,
             backgroundColor: AppTheme.bgCard,
-            onRefresh: wp.fetchWeather,
+            onRefresh: sp.refresh,
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
               children: [
-                // ── Production Banner ─────────────────────────────────────
-                Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [_predictionColor(level).withOpacity(0.25), AppTheme.bgCard],
-                      begin: Alignment.topLeft, end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: _predictionColor(level).withOpacity(0.35)),
+                // ── Bannière de performance ───────────────────────────
+                _buildPerformanceBanner(sp),
+                const SizedBox(height: 16),
+
+                // ── Production DC en temps réel ───────────────────────
+                if (userId != null && instId != null) ...[
+                  LiveProductionDCWidget(
+                    userId: userId,
+                    installationId: instId,
                   ),
+                  const SizedBox(height: 16),
+                ],
+
+                // ── Alerte nuisance ───────────────────────────────────
+                if (alert != null) ...[
+                  _buildNuisanceAlert(alert),
+                  const SizedBox(height: 16),
+                ],
+
+                // ── Carte luminosité ──────────────────────────────────
+                _glassCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(_predictionEmoji(level), style: const TextStyle(fontSize: 40)),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: _predictionColor(level).withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: _predictionColor(level).withOpacity(0.4)),
-                            ),
-                            child: Text('PRODUCTION $level'.toUpperCase(),
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: _predictionColor(level))),
-                          ),
-                        ],
+                      const Text(
+                        'Luminosité capteur',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: AppTheme.textPrimary),
                       ),
-                      const SizedBox(height: 20),
-                      const Text('Puissance estimée', style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
-                      const SizedBox(height: 4),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(powerW.toStringAsFixed(0), style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: _predictionColor(level))),
-                          const SizedBox(width: 8),
-                          const Padding(
-                            padding: EdgeInsets.only(bottom: 6),
-                            child: Text('W', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.textSecondary)),
-                          ),
-                        ],
-                      ),
-                      Text('Lat: ${wp.latitude.toStringAsFixed(2)} · Lng: ${wp.longitude.toStringAsFixed(2)}',
-                        style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                      const SizedBox(height: 16),
+                      if (sp.isOffline)
+                        const Center(
+                          child: Text('Capteur hors ligne',
+                              style: TextStyle(
+                                  color: Colors.redAccent,
+                                  fontWeight: FontWeight.bold)),
+                        )
+                      else
+                        _buildLuxGauge(sd?.luminosite ?? 0),
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 16),
 
-                if (wd != null) ...[
-                  // ── Irradiance Chart ──────────────────────────────────
-                  if (wp.hourlyIrradiance.isNotEmpty) _buildIrradianceChart(wp.hourlyIrradiance),
+                // ── Carte température ─────────────────────────────────
+                _glassCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Température capteur',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: AppTheme.textPrimary),
+                      ),
+                      const SizedBox(height: 16),
+                      if (sp.isOffline)
+                        const Center(
+                          child: Text('Capteur hors ligne',
+                              style: TextStyle(
+                                  color: Colors.redAccent,
+                                  fontWeight: FontWeight.bold)),
+                        )
+                      else
+                        _buildTempDisplay(sd?.temperature ?? 0),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
 
-                  const SizedBox(height: 16),
-
-                  // ── Tomorrow Forecast ─────────────────────────────────
+                // ── Dernière mise à jour ──────────────────────────────
+                if (sd != null && !sp.isOffline)
                   _glassCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                    child: Row(
                       children: [
-                        const Text('Prévisions Demain', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary)),
-                        const SizedBox(height: 16),
-                        _buildWeatherDataRow(Icons.thermostat_outlined, 'Temp. Max',     '${wd.tomorrowTempMax.toStringAsFixed(1)} °C'),
-                        _buildWeatherDataRow(Icons.cloud_outlined, 'Nuages',             '${wd.tomorrowCloudCover}%'),
-                        _buildWeatherDataRow(Icons.wb_sunny_outlined, 'Irradiance totale', '${wd.tomorrowIrradianceSum.toStringAsFixed(1)} MJ/m²'),
-                        const SizedBox(height: 12),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
-                          decoration: BoxDecoration(
-                            color: _cloudColor(wd.tomorrowCloudCover).withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: _cloudColor(wd.tomorrowCloudCover).withOpacity(0.3)),
-                          ),
-                          child: Text(
-                            '${_cloudLabel(wd.tomorrowCloudCover)} — ${wd.tomorrowIrradianceSum > 15 ? 'Bonne production attendue' : wd.tomorrowIrradianceSum > 8 ? 'Production modérée' : 'Production faible'}',
-                            style: TextStyle(fontWeight: FontWeight.bold, color: _cloudColor(wd.tomorrowCloudCover)),
-                          ),
+                        const Icon(Icons.access_time_rounded,
+                            color: AppTheme.textMuted, size: 16),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Dernière mise à jour : ${_formatTimestamp(sd.timestamp)}',
+                          style: const TextStyle(
+                              color: AppTheme.textSecondary, fontSize: 12),
                         ),
                       ],
                     ),
                   ),
-                ],
+                if (sd != null && !sp.isOffline) const SizedBox(height: 16),
+
+                // ── Règles de détection ───────────────────────────────
+                _buildDetectionRules(),
               ],
             ),
           );
         },
       ),
     );
+  }
+
+  String _formatTimestamp(DateTime ts) {
+    final d = ts.toLocal();
+    String pad2(int n) => n.toString().padLeft(2, '0');
+    return '${pad2(d.day)}/${pad2(d.month)}/${d.year} ${pad2(d.hour)}:${pad2(d.minute)}:${pad2(d.second)}';
   }
 }

@@ -28,12 +28,20 @@ class RealtimeMeasurement {
       ts = DateTime.now(); // Fallback
     }
 
+    final prodAC = (data['productionAC'] as num?)?.toDouble() ?? 0.0;
+    final prodDC = (data['productionDC'] as num?)?.toDouble() ?? 0.0;
+
+    // Recalcul dynamique du rendement depuis les valeurs brutes.
+    // On ignore le champ 'rendement' stocké pour éviter toute désynchronisation
+    // lorsque productionAC ou productionDC est modifié manuellement dans Firestore.
+    final rendementCalcule = (prodDC > 0) ? (prodAC / prodDC) * 100.0 : 0.0;
+
     return RealtimeMeasurement(
       id: doc.id,
       consommationAC: (data['consommationAC'] as num?)?.toDouble() ?? 0.0,
-      productionAC: (data['productionAC'] as num?)?.toDouble() ?? 0.0,
-      productionDC: (data['productionDC'] as num?)?.toDouble() ?? 0.0,
-      rendement: (data['rendement'] as num?)?.toDouble() ?? 0.0,
+      productionAC: prodAC,
+      productionDC: prodDC,
+      rendement: rendementCalcule,
       timestamp: ts,
     );
   }

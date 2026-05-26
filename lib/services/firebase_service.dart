@@ -138,42 +138,14 @@ class FirebaseService {
           .collection('installations')
           .doc(installationId)
           .collection('real_time')
-          .doc(); // Auto-generated ID
+          .doc('current_data'); // Utilisation de l'ID fixe 'current_data'
       
       batch.set(realTimeRef, map);
 
       // 2. Update/Set the hierarchical history structure
-      final installRef = _firestore.collection('users').doc(userId).collection('installations').doc(installationId);
-      final historiqueRef = installRef.collection('historique');
+      // Les documents parents (annees, mois, jours) seront calculés automatiquement par les Streams Flutter
+      // pour éviter les incrémentations infinies et fausses.
 
-      // Year Doc
-      final yearRef = historiqueRef.doc('annees').collection('docs').doc(year);
-      batch.set(yearRef, {
-        'total_production': FieldValue.increment(data.pPv),
-        'total_productionDC': FieldValue.increment(data.productionDC),
-        'total_consommation': FieldValue.increment(data.pConsumer),
-        'timestamp_update': Timestamp.now(),
-      }, SetOptions(merge: true));
-
-      // Month Doc (Nested under Year)
-      final monthRef = yearRef.collection('mois').doc(month);
-      batch.set(monthRef, {
-        'total_production': FieldValue.increment(data.pPv),
-        'total_productionDC': FieldValue.increment(data.productionDC),
-        'total_consommation': FieldValue.increment(data.pConsumer),
-        'timestamp_update': Timestamp.now(),
-      }, SetOptions(merge: true));
-
-      // Day Doc (Nested under Month)
-      final dayRef = monthRef.collection('jours').doc(day);
-      batch.set(dayRef, {
-        'total_production': FieldValue.increment(data.pPv),
-        'total_productionDC': FieldValue.increment(data.productionDC),
-        'total_consommation': FieldValue.increment(data.pConsumer),
-        'timestamp_update': Timestamp.now(),
-      }, SetOptions(merge: true));
-
-      // Hour Doc (Nested under Day)
       final hourRef = _firestore.doc(hourPath);
       batch.set(hourRef, {
         'productionAC': data.pPv,

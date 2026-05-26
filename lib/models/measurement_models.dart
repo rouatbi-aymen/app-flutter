@@ -22,12 +22,20 @@ class RealtimeMeasurement {
 
   factory RealtimeMeasurement.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
+
+    final prodAC = (data['productionAC'] as num?)?.toDouble() ?? 0.0;
+    final prodDC = (data['productionDC'] as num?)?.toDouble() ?? 0.0;
+
+    // Recalcul dynamique — le champ 'rendement' stocké est ignoré
+    // pour éviter la désynchronisation lors de modifications manuelles.
+    final rendementCalcule = (prodDC > 0) ? (prodAC / prodDC) * 100.0 : 0.0;
+
     return RealtimeMeasurement(
       id: doc.id,
       consommationAC: (data['consommationAC'] as num?)?.toDouble() ?? 0.0,
-      productionAC: (data['productionAC'] as num?)?.toDouble() ?? 0.0,
-      productionDC: (data['productionDC'] as num?)?.toDouble() ?? 0.0,
-      rendement: (data['rendement'] as num?)?.toDouble() ?? 0.0,
+      productionAC: prodAC,
+      productionDC: prodDC,
+      rendement: rendementCalcule,
       timestamp: (data['timestamp'] as Timestamp).toDate(),
       periode: data['periode'] ?? '',
     );
@@ -65,12 +73,19 @@ class HourlyAggregation {
 
   factory HourlyAggregation.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
+
+    final prodACMoy = (data['productionAC_moyenne'] as num?)?.toDouble() ?? 0.0;
+    final prodDCMoy = (data['productionDC_moyenne'] as num?)?.toDouble() ?? 0.0;
+
+    // Recalcul dynamique du rendement moyen
+    final rendementMoyCalc = (prodDCMoy > 0) ? (prodACMoy / prodDCMoy) * 100.0 : 0.0;
+
     return HourlyAggregation(
       heure: int.tryParse(doc.id.replaceFirst('h', '')) ?? 0,
       consommationAC_moyenne: (data['consommationAC_moyenne'] as num?)?.toDouble() ?? 0.0,
-      productionAC_moyenne: (data['productionAC_moyenne'] as num?)?.toDouble() ?? 0.0,
-      productionDC_moyenne: (data['productionDC_moyenne'] as num?)?.toDouble() ?? 0.0,
-      rendement_moyen: (data['rendement_moyen'] as num?)?.toDouble() ?? 0.0,
+      productionAC_moyenne: prodACMoy,
+      productionDC_moyenne: prodDCMoy,
+      rendement_moyen: rendementMoyCalc,
       nbMesures: data['nbMesures'] ?? 0,
     );
   }

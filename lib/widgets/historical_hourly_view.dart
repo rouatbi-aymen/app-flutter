@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/measurement_models.dart';
 import '../theme/app_theme.dart';
+import '../utils/format_utils.dart';
 
 class HistoricalHourlyView extends StatelessWidget {
   final List<HourlyAggregation> aggregations;
@@ -55,9 +56,9 @@ class HistoricalHourlyView extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _buildSimpleStat('AC', '${agg.productionAC_moyenne.toStringAsFixed(0)}W', AppTheme.primaryYellow),
-                        _buildSimpleStat('DC', '${agg.productionDC_moyenne.toStringAsFixed(0)}W', Colors.amber),
-                        _buildSimpleStat('Cons', '${agg.consommationAC_moyenne.toStringAsFixed(0)}W', Colors.orange),
+                        _buildSimpleStat('AC', FormatUtils.formatPower(agg.productionAC_moyenne), AppTheme.primaryYellow),
+                        _buildSimpleStat('DC', FormatUtils.formatPower(agg.productionDC_moyenne), Colors.amber),
+                        _buildSimpleStat('Cons', FormatUtils.formatPower(agg.consommationAC_moyenne), Colors.orange),
                       ],
                     ),
                     const SizedBox(height: 8),

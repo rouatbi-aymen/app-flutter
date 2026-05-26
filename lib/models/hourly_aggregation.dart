@@ -15,10 +15,10 @@ class HourlyAggregation {
 
   factory HourlyAggregation.fromMap(Map<String, dynamic> data) {
     return HourlyAggregation(
-      consommationAC_total: (data['consommationAC_total'] as num?)?.toDouble() ?? 0.0,
-      productionAC_total: (data['productionAC_total'] as num?)?.toDouble() ?? 0.0,
-      productionDC_total: (data['productionDC_total'] as num?)?.toDouble() ?? 0.0,
-      rendement_moyen: (data['rendement_moyen'] as num?)?.toDouble() ?? 0.0,
+      consommationAC_total: (data['consommationAC_moyenne'] ?? data['consommationAC_total'] ?? data['consommationAC'] ?? 0.0).toDouble(),
+      productionAC_total: (data['productionAC_moyenne'] ?? data['productionAC_total'] ?? data['productionAC'] ?? 0.0).toDouble(),
+      productionDC_total: (data['productionDC_moyenne'] ?? data['productionDC_total'] ?? data['productionDC'] ?? 0.0).toDouble(),
+      rendement_moyen: (data['rendement_moyen'] ?? data['rendement'] ?? 0.0).toDouble(),
     );
   }
 

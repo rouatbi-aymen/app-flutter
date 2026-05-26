@@ -4,6 +4,7 @@ import '../models/hourly_aggregation.dart';
 import '../services/firestore_historical_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_utils_helper.dart';
+import '../utils/format_utils.dart';
 
 class HistoricalScreen extends StatefulWidget {
   final String userId;
@@ -138,9 +139,9 @@ class _HistoricalScreenState extends State<HistoricalScreen> {
           const Divider(height: 30, color: Colors.white10),
           Row(
             children: [
-              _buildAggMetric('Cons. AC (Moy)', '${agg.consommationAC_total.toStringAsFixed(1)} W', AppTheme.primaryYellow),
-              _buildAggMetric('Prod. AC (Moy)', '${agg.productionAC_total.toStringAsFixed(1)} W', Colors.orange),
-              _buildAggMetric('Prod. DC (Moy)', '${agg.productionDC_total.toStringAsFixed(1)} W', Colors.blueAccent),
+              _buildAggMetric('Cons. AC', FormatUtils.formatEnergy(agg.consommationAC_total), AppTheme.primaryYellow),
+              _buildAggMetric('Prod. AC', FormatUtils.formatEnergy(agg.productionAC_total), Colors.orange),
+              _buildAggMetric('Prod. DC', FormatUtils.formatEnergy(agg.productionDC_total), Colors.blueAccent),
             ],
           ),
         ],

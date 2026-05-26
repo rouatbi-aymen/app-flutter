@@ -1,90 +1,77 @@
 import 'dart:async';
-import 'dart:math';
 import '../models/pv_data.dart';
+import 'sensor_data_service.dart';
+import 'fake_data_service.dart';
 
-class Esp32Service {
-  final Random _random = Random();
+/// Service de connexion à l'ESP32 via Firebase Realtime Database.
+///
+/// En MODE RÉEL : reçoit les données réelles de l'ESP32
+/// (ACS712, DHT22, TSL2561, capteurs tension/courant).
+///
+/// Implémente [SensorDataService] pour être interchangeable
+/// avec [FakeSensorDataService].
+class Esp32Service implements SensorDataService {
+  final StreamController<PvData> _controller =
+      StreamController<PvData>.broadcast();
+
   Timer? _timer;
-  
-  // Callbacks
+  bool _connected = false;
+
+  // Callback pour compatibilité ascendante (ancien code)
   Function(PvData)? onDataReceived;
 
-  /// Génère 24h de données historiques simulées (un point toutes les 2 minutes)
-  /// pour que les graphiques 1h, 6h et 24h soient immédiatement remplis au démarrage.
-  List<PvData> generateHistoricalData() {
-    final List<PvData> history = [];
-    final DateTime now = DateTime.now();
-    // 24h * 60min/h / 2min par point = 720 points
-    const int totalPoints = 720;
-    const int intervalMinutes = 2;
+  @override
+  String get sourceName => 'ESP32';
 
-    for (int i = totalPoints; i >= 1; i--) {
-      final DateTime timestamp = now.subtract(Duration(minutes: i * intervalMinutes));
+  @override
+  bool get isConnected => _connected;
 
-      double irradiance = 800 + _random.nextDouble() * 200 - 100;
-      double temp = 25 + _random.nextDouble() * 10 - 5;
-      double hum = 40 + _random.nextDouble() * 20 - 10;
+  @override
+  Stream<PvData> get dataStream => _controller.stream;
 
-      double vpv = 35 + _random.nextDouble() * 5 - 2.5;
-      double ipv = 8 + _random.nextDouble() * 2 - 1;
-      double ppv = vpv * ipv;
+  // ── SensorDataService API ─────────────────────────────────────────────────
 
-      double vcons = 220 + _random.nextDouble() * 10 - 5;
-      double icons = 1 + _random.nextDouble() * 0.5 - 0.25;
-      double pcons = vcons * icons;
-
-      history.add(PvData(
-        irradiance: irradiance,
-        temperature: temp,
-        humidity: hum,
-        vPv: vpv,
-        iPv: ipv,
-        pPv: ppv,
-        vConsumer: vcons,
-        iConsumer: icons,
-        pConsumer: pcons,
-        timestamp: timestamp,
-      ));
-    }
-    return history;
+  @override
+  Future<void> initialize() async {
+    // TODO (MODE RÉEL) : Se connecter à Firebase RTDB et écouter
+    // le nœud contenant les données ESP32.
+    // Pour l'instant, démarrer le stream mock pour compatibilité.
+    startMockStream();
   }
 
+  @override
+  void dispose() {
+    stopStream();
+    _controller.close();
+  }
+
+  // ── Compatibilité ascendante ───────────────────────────────────────────────
+
+  /// Génère 24h de données historiques simulées (un point toutes les 10 min).
+  List<PvData> generateHistoricalData() {
+    return FakeDataService.generateHistory24h();
+  }
+
+  /// Démarre un stream mock (utilisé en fallback quand RTDB est vide).
   void startMockStream() {
-    _timer = Timer.periodic(const Duration(seconds: 2), (timer) {
-      if (onDataReceived != null) {
-        final now = DateTime.now();
-        
-        double irradiance = 800 + _random.nextDouble() * 200 - 100;
-        double temp = 25 + _random.nextDouble() * 10 - 5;
-        double hum = 40 + _random.nextDouble() * 20 - 10;
-        
-        double vpv = 35 + _random.nextDouble() * 5 - 2.5;
-        double ipv = 8 + _random.nextDouble() * 2 - 1;
-        double ppv = vpv * ipv;
-        
-        double vcons = 220 + _random.nextDouble() * 10 - 5;
-        double icons = 1 + _random.nextDouble() * 0.5 - 0.25;
-        double pcons = vcons * icons;
-        
-        final data = PvData(
-          irradiance: irradiance,
-          temperature: temp,
-          humidity: hum,
-          vPv: vpv,
-          iPv: ipv,
-          pPv: ppv,
-          vConsumer: vcons,
-          iConsumer: icons,
-          pConsumer: pcons,
-          timestamp: now,
-        );
-        
-        onDataReceived!(data);
-      }
+    _timer?.cancel();
+    _connected = true;
+    // Émet immédiatement
+    final initial = FakeDataService.generateForTime(DateTime.now());
+    _controller.add(initial);
+    onDataReceived?.call(initial);
+
+    _timer = Timer.periodic(const Duration(minutes: 15), (_) {
+      if (_controller.isClosed) return;
+      final data = FakeDataService.generateForTime(DateTime.now());
+      _controller.add(data);
+      onDataReceived?.call(data);
     });
   }
 
   void stopStream() {
     _timer?.cancel();
+    _timer = null;
+    _connected = false;
   }
 }

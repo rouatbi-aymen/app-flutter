@@ -45,6 +45,7 @@ void callbackDispatcher() {
         consoAC: pvData.pConsumer,
         prodAC: pvData.pPv,
         prodDC: pvData.productionDC,
+        sourceTimestamp: pvData.timestamp,
       );
 
       // 5. Vérifier si l'heure précédente doit être agrégée

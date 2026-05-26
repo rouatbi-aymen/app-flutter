@@ -11,7 +11,28 @@ class PvData {
   final double iConsumer;
   final double pConsumer;
 
+  /// Puissance batterie en Watts.
+  /// Positif = en charge, Négatif = en décharge.
+  final double batteryPower;
+
+  /// État de charge de la batterie (0–100 %).
+  final double batterySOC;
+
+  /// Énergie importée du réseau (W). 0 si autosuffisant.
+  final double gridImport;
+
+  /// Énergie exportée vers le réseau (W). 0 si déficit.
+  final double gridExport;
+
+  /// Température de l'onduleur (°C).
+  final double inverterTemp;
+
+  /// Fréquence du réseau (Hz).
+  final double frequency;
+
   final DateTime timestamp;
+
+  // ── Computed properties ────────────────────────────────────────────────────
 
   /// Puissance DC calculée (Vpv * Ipv)
   double get productionDC => vPv * iPv;
@@ -22,6 +43,9 @@ class PvData {
     if (dc <= 0) return 0.0;
     return (pPv / dc) * 100;
   }
+
+  /// Bilan net = Production AC - Consommation AC (W)
+  double get bilanNet => pPv - pConsumer;
 
   PvData({
     required this.irradiance,
@@ -34,6 +58,12 @@ class PvData {
     required this.iConsumer,
     required this.pConsumer,
     required this.timestamp,
+    this.batteryPower = 0.0,
+    this.batterySOC = 50.0,
+    this.gridImport = 0.0,
+    this.gridExport = 0.0,
+    this.inverterTemp = 25.0,
+    this.frequency = 50.0,
   });
 
   factory PvData.empty() {
@@ -48,6 +78,12 @@ class PvData {
       iConsumer: 0.0,
       pConsumer: 0.0,
       timestamp: DateTime.now(),
+      batteryPower: 0.0,
+      batterySOC: 50.0,
+      gridImport: 0.0,
+      gridExport: 0.0,
+      inverterTemp: 25.0,
+      frequency: 50.0,
     );
   }
 
@@ -63,6 +99,13 @@ class PvData {
       'vConsumer': vConsumer,
       'iConsumer': iConsumer,
       'pConsumer': pConsumer,
+      'batteryPower': batteryPower,
+      'batterySOC': batterySOC,
+      'gridImport': gridImport,
+      'gridExport': gridExport,
+      'inverterTemp': inverterTemp,
+      'frequency': frequency,
+      'bilanNet': bilanNet,
       // Store as milliseconds-since-epoch for portability across RTDB & Firestore.
       'timestamp': timestamp.millisecondsSinceEpoch,
     };
@@ -95,12 +138,19 @@ class PvData {
       iConsumer: _toDouble(map['iConsumer']),
       pConsumer: _toDouble(map['pConsumer']),
       timestamp: ts,
+      batteryPower: _toDouble(map['batteryPower']),
+      batterySOC: _toDouble(map['batterySOC'] ?? 50.0),
+      gridImport: _toDouble(map['gridImport']),
+      gridExport: _toDouble(map['gridExport']),
+      inverterTemp: _toDouble(map['inverterTemp'] ?? 25.0),
+      frequency: _toDouble(map['frequency'] ?? 50.0),
     );
   }
 
   static double _toDouble(dynamic value) {
     if (value == null) return 0.0;
-    return (value as num).toDouble();
+    if (value is num) return value.toDouble();
+    return 0.0;
   }
 }
 

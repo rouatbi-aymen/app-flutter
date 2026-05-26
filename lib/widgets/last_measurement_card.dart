@@ -5,14 +5,10 @@ import 'package:intl/intl.dart';
 
 class LastMeasurementCard extends StatelessWidget {
   final RealtimeMeasurement? measurement;
-  final int utcOffsetSeconds; // Added to handle local timezone conversion
-  final VoidCallback onManualMeasure;
 
   const LastMeasurementCard({
     super.key,
     required this.measurement,
-    this.utcOffsetSeconds = 0,
-    required this.onManualMeasure,
   });
 
   @override
@@ -28,9 +24,9 @@ class LastMeasurementCard extends StatelessWidget {
       );
     }
 
-    // Convert timestamp to site's local time if it's UTC
-    final siteLocalTime = measurement!.timestamp.toUtc().add(Duration(seconds: utcOffsetSeconds));
-    final dateStr = DateFormat('dd/MM HH:mm').format(siteLocalTime);
+    // Affichage en heure locale de l'appareil
+    final localTime = measurement!.timestamp.toLocal();
+    final dateStr = DateFormat('dd/MM HH:mm').format(localTime);
 
     return Container(
       padding: const EdgeInsets.all(24),
@@ -42,34 +38,11 @@ class LastMeasurementCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('RÉCAPITULATIF SYSTÈME', 
-                      style: TextStyle(color: AppTheme.textSecondary, fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 1.2)),
-                    const SizedBox(height: 6),
-                    Text('Dernière mesure: $dateStr', 
-                      style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                  ],
-                ),
-              ),
-              GestureDetector(
-                onTap: onManualMeasure,
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.05),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.refresh_rounded, color: Colors.white70, size: 20),
-                ),
-              ),
-            ],
-          ),
+          const Text('RÉCAPITULATIF SYSTÈME', 
+            style: TextStyle(color: AppTheme.textSecondary, fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 1.2)),
+          const SizedBox(height: 6),
+          Text('Dernière mesure: $dateStr', 
+            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 30),
           
           // MÉTRIQUES VERTICALES

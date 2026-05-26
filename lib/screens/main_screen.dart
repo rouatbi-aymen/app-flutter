@@ -8,11 +8,9 @@ import '../theme/app_theme.dart';
 import 'dashboard_screen.dart';
 import 'charts_screen.dart';
 import 'historique_screen.dart';
-import 'prediction_screen.dart';
 import 'settings_screen.dart';
 import '../services/aggregation_scheduler.dart';
 import '../services/background_logic.dart';
-import '../services/measurement_scheduler.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -32,7 +30,6 @@ class _MainScreenState extends State<MainScreen> {
       const DashboardScreen(),
       const ChartsScreen(),
       const HistoriqueScreen(),
-      const PredictionScreen(),
       const SettingsScreen(),
     ]);
   }
@@ -71,20 +68,20 @@ class _MainScreenState extends State<MainScreen> {
         // Planifier la tâche Workmanager (1 minute / 15 min natif)
         await BackgroundService.scheduleMeasurement();
 
-        // Effectuer une mesure immédiate au démarrage pour peupler l'UI
-        final scheduler = context.read<MeasurementScheduler>();
-        await scheduler.triggerManualMeasurement(uid, installation.id!);
-
-        // Initialisation des écrans déjà gérée plus haut
-        // (on garde ce bloc vide ou on l'enlève, mais on évite de redoubler le setState inutilement)
-
         // DÉMARRAGE DU SCHEDULER D'AGRÉGATION AVEC USERID
         AggregationScheduler().start(userId: uid, installationId: installation.id!);
+
+        // ⚠️ SUPPRIMÉ : triggerManualMeasurement() au démarrage.
+        // Cet appel écrasait current_data avec des données en mémoire nulles/mock
+        // AVANT que le RTDB ait eu le temps de répondre.
+        // Le MeasurementScheduler déclenchera automatiquement la mesure
+        // à la prochaine tranche de 15 minutes, avec de vraies données RTDB.
 
         dataProvider.connectAndStart(
           userId: uid,
           installationId: installation.id,
         );
+
       } else {
         print('[MainScreen] UID ou Installation non trouvés au démarrage. En attente...');
         Future.delayed(const Duration(seconds: 1), _connectData);
@@ -122,7 +119,6 @@ class _MainScreenState extends State<MainScreen> {
             BottomNavigationBarItem(icon: Icon(Icons.dashboard_outlined), activeIcon: Icon(Icons.dashboard_rounded), label: 'Tableau'),
             BottomNavigationBarItem(icon: Icon(Icons.bar_chart_outlined), activeIcon: Icon(Icons.bar_chart_rounded), label: 'Graphiques'),
             BottomNavigationBarItem(icon: Icon(Icons.history_outlined), activeIcon: Icon(Icons.history_rounded), label: 'Historique'),
-            BottomNavigationBarItem(icon: Icon(Icons.online_prediction_outlined), activeIcon: Icon(Icons.online_prediction_rounded), label: 'Prédiction'),
             BottomNavigationBarItem(icon: Icon(Icons.settings_outlined), activeIcon: Icon(Icons.settings_rounded), label: 'Réglages'),
           ],
         ),
